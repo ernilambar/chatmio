@@ -4,12 +4,16 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - "**.md"
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "AGENTS.md"
       - "docs/**"
       - "LICENSE"
   pull_request:
     paths-ignore:
-      - "**.md"
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "AGENTS.md"
       - "docs/**"
       - "LICENSE"
 
@@ -42,6 +46,9 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
+      - name: Validate changelog
+        run: npx --yes @nilambar/flatlog@2.1.0 validate
 
       - name: Install Wails
         run: go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"

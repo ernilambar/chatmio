@@ -55,6 +55,7 @@ jobs:
             echo "tag $TAG does not match wails.json version $version" >&2
             exit 1
           fi
+          npx --yes @nilambar/flatlog@2.1.0 validate "$version"
           app_name="$(plutil -extract info.productName raw -o - wails.json)"
           if [ -z "$app_name" ]; then
             echo "wails.json has no info.productName" >&2
@@ -70,12 +71,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           archive="$APP_NAME-macos-arm64.zip"
-          # The release body is only the diff for this tag. Fall back to the
-          # root commit for the first release, which has no previous tag.
-          previous="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || git rev-list --max-parents=0 "$GITHUB_REF_NAME")"
-          diff_url="https://github.com/$GITHUB_REPOSITORY/compare/$previous...$GITHUB_REF_NAME"
+          version="${GITHUB_REF_NAME#v}"
+          notes="$(npx --yes @nilambar/flatlog@2.1.0 get-release-notes "$version")"
+          [ -n "$notes" ] || { echo "no notes for $version" >&2; exit 1; }
+          previous="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+          {
+            printf '%s\n' "$notes"
+            if [ -n "$previous" ] && [ "$previous" != "$GITHUB_REF_NAME" ]; then
+              printf '\n**Full Changelog**: %s/%s/compare/%s...%s\n' \
+                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$GITHUB_REF_NAME"
+            fi
+          } > "$RUNNER_TEMP/release-notes.md"
           gh release create "$GITHUB_REF_NAME" \
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
-            --notes "$diff_url" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
             "dist/$archive" dist/SHA256SUMS
