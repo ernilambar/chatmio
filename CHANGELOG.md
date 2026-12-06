@@ -1,6 +1,6 @@
 # Changelog
 
-## X.X.X - YYYY-MM-DD
+## 0.1.3 - 2026-12-06
 - Added: full-page settings view in place of the settings modal
 - Fixed: harden Markdown rendering and temporary chat storage
 - Fixed: block private addresses and unsafe redirects in web tools
