@@ -87,3 +87,10 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             "dist/$archive" dist/SHA256SUMS
+
+      - name: Bump Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          gh workflow run bump.yml --repo ernilambar/homebrew-tap \
+            -f formula=chatmio -f kind=cask -f version="${GITHUB_REF_NAME#v}"
