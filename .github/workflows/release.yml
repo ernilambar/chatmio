@@ -55,7 +55,7 @@ jobs:
             echo "tag $TAG does not match wails.json version $version" >&2
             exit 1
           fi
-          npx --yes @nilambar/flatlog@2.1.0 validate "$version"
+          npx --yes @nilambar/flatlog@3.0.0 validate "$version"
           app_name="$(plutil -extract info.productName raw -o - wails.json)"
           if [ -z "$app_name" ]; then
             echo "wails.json has no info.productName" >&2
@@ -72,7 +72,7 @@ jobs:
         run: |
           archive="$APP_NAME-macos-arm64.zip"
           version="${GITHUB_REF_NAME#v}"
-          notes="$(npx --yes @nilambar/flatlog@2.1.0 get-release-notes "$version")"
+          notes="$(npx --yes @nilambar/flatlog@3.0.0 get-release-notes "$version")"
           [ -n "$notes" ] || { echo "no notes for $version" >&2; exit 1; }
           previous="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
           {
