@@ -1,6 +1,6 @@
 # Changelog
 
-## X.X.X - YYYY-MM-DD
+## 0.1.4 - 2026-12-17
 - Fixed: Raw tool-call markup in replies after the web tool limit
 
 ## 0.1.3 - 2026-12-06
