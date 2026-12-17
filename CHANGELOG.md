@@ -1,5 +1,8 @@
 # Changelog
 
+## X.X.X - YYYY-MM-DD
+- Fixed: Raw tool-call markup in replies after the web tool limit
+
 ## 0.1.3 - 2026-12-06
 - Added: Full-page settings view in place of the settings modal
 - Fixed: Harden Markdown rendering and temporary chat storage

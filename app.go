@@ -49,6 +49,9 @@ const (
 	// maxToolCallsPerRound caps the tools run for one model turn, so a reply
 	// cannot spend more than maxToolRounds*maxToolCallsPerRound searches.
 	maxToolCallsPerRound = 3
+	// toolBudgetPrompt tells the model on the tool-less final round that it must
+	// answer; without it some models write their native tool-call markup as text.
+	toolBudgetPrompt = "Tool budget exhausted: no more tools are available. Do not call tools. Answer now from what you have, and say what is missing."
 )
 
 // App is the backend bridge exposed to the frontend.
@@ -795,10 +798,14 @@ func (a *App) streamReply(thread db.Thread, cfg config.Config, model string, sto
 			runtime.EventsEmit(a.ctx, "chat:delta", chatDelta{ThreadID: thread.ID, Delta: "\n\n"})
 		}
 		roundStart := reply.Len()
+		messages := prompt
+		if web != nil && round == maxToolRounds {
+			messages = append(prompt[:len(prompt):len(prompt)], ai.Message{Role: ai.RoleSystem, Content: toolBudgetPrompt})
+		}
 		var result ai.Reply
 		result, err = client.StreamChat(streamCtx, ai.ChatOptions{
 			Model:            model,
-			Messages:         prompt,
+			Messages:         messages,
 			Temperature:      thread.Temperature,
 			TopP:             thread.TopP,
 			MaxTokens:        thread.MaxTokens,
