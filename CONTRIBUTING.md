@@ -54,7 +54,6 @@ build/config.yml                 app identity and dev mode configuration
 Taskfile.yml                     build, package and dev tasks
 scripts/bundle.sh                quality gate, arm64 .app, zip and SHA256SUMS
 scripts/dev.sh                   build and install the bundle to /Applications
-scripts/release.sh               tag and push a release
 .github/workflows/ci.yml         quality gate
 .github/workflows/release.yml    build and publish the GitHub release
 ```
@@ -122,12 +121,13 @@ the cask points at it.
 2. Tag and push:
 
    ```sh
-   scripts/release.sh v0.2.0
+   git tag -a v0.2.0 -m v0.2.0
+   git push origin v0.2.0
    ```
 
-   The tag must match `build/config.yml`; the script builds locally, verifies the tree is still clean,
-   creates the tag, and pushes it. GitHub Actions then builds on an arm64 runner and publishes
-   `Chatmio-macos-arm64.zip` and `SHA256SUMS` as a GitHub release.
+   The tag must match `build/config.yml`; GitHub Actions validates the version and plists, builds on
+   an arm64 runner, and publishes `Chatmio-macos-arm64.zip` and `SHA256SUMS` as a GitHub release.
+   A mismatched tag fails the workflow before anything is published.
 3. Wait for the release workflow to finish:
 
    ```sh
