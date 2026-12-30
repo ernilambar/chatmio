@@ -3,10 +3,10 @@ package main
 import (
 	_ "embed"
 	"encoding/base64"
-	"encoding/json"
+	"log"
 	"strings"
 
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"gopkg.in/yaml.v3"
 )
 
 // aboutEvent tells the frontend to open the About dialog.
@@ -18,15 +18,16 @@ const (
 	issuesURL = "https://github.com/ernilambar/chatmio/issues"
 )
 
-//go:embed wails.json
+//go:embed build/config.yml
 var wailsConfig []byte
 
 //go:embed build/appicon.svg
 var appIconSVG []byte
 
-// AboutInfo is the content of the About dialog. Values come from wails.json,
-// the same file wails build turns into the bundle's Info.plist, so the version
-// shown in the app always matches the bundle.
+// AboutInfo is the content of the About dialog. Values come from
+// build/config.yml, the same file the bundle metadata mirrors (see
+// build/darwin/Info.plist), so the version shown in the app always matches the
+// bundle.
 type AboutInfo struct {
 	Title       string `json:"title"`
 	Version     string `json:"version"`
@@ -38,7 +39,7 @@ type AboutInfo struct {
 }
 
 type appDetails struct {
-	Slug        string // wails.json name: data directory and bundle IDs
+	Slug        string // bundle identifier suffix: data directory name
 	Name        string
 	Version     string
 	Description string
@@ -47,30 +48,47 @@ type appDetails struct {
 
 func readAppDetails() appDetails {
 	var cfg struct {
-		Name string `json:"name"`
 		Info struct {
-			ProductName    string `json:"productName"`
-			ProductVersion string `json:"productVersion"`
-			Comments       string `json:"comments"`
-			Copyright      string `json:"copyright"`
-		} `json:"info"`
+			ProductName       string `yaml:"productName"`
+			ProductIdentifier string `yaml:"productIdentifier"`
+			Version           string `yaml:"version"`
+			Description       string `yaml:"description"`
+			Comments          string `yaml:"comments"`
+			Copyright         string `yaml:"copyright"`
+		} `yaml:"info"`
 	}
-	_ = json.Unmarshal(wailsConfig, &cfg)
+	_ = yaml.Unmarshal(wailsConfig, &cfg)
 
 	details := appDetails{
-		Slug:        strings.TrimSpace(cfg.Name),
+		Slug:        identifierSlug(cfg.Info.ProductIdentifier),
 		Name:        strings.TrimSpace(cfg.Info.ProductName),
-		Version:     strings.TrimSpace(cfg.Info.ProductVersion),
-		Description: strings.TrimSpace(cfg.Info.Comments),
+		Version:     strings.TrimSpace(cfg.Info.Version),
+		Description: strings.TrimSpace(cfg.Info.Description),
 		Copyright:   strings.TrimSpace(cfg.Info.Copyright),
+	}
+	if details.Description == "" {
+		details.Description = strings.TrimSpace(cfg.Info.Comments)
 	}
 	if details.Name == "" {
 		details.Name = details.Slug
+	}
+	if details.Slug == "" {
+		details.Slug = strings.ToLower(details.Name)
 	}
 	if details.Version == "" {
 		details.Version = "dev"
 	}
 	return details
+}
+
+// identifierSlug returns the final segment of a reverse-DNS bundle identifier
+// (net.nilambar.chatmio -> chatmio), keeping the existing data directory.
+func identifierSlug(identifier string) string {
+	identifier = strings.TrimSpace(identifier)
+	if idx := strings.LastIndex(identifier, "."); idx >= 0 {
+		return identifier[idx+1:]
+	}
+	return identifier
 }
 
 // GetAboutInfo returns the About dialog content for the frontend.
@@ -89,14 +107,15 @@ func (a *App) GetAboutInfo() AboutInfo {
 
 // openAbout asks the frontend to show the About dialog.
 func (a *App) openAbout() {
-	if a.ctx != nil {
-		runtime.EventsEmit(a.ctx, aboutEvent)
-	}
+	a.emit(aboutEvent)
 }
 
 // openURL opens a documentation or support link in the system browser.
 func (a *App) openURL(url string) {
-	if a.ctx != nil {
-		runtime.BrowserOpenURL(a.ctx, url)
+	if a.wails == nil {
+		return
+	}
+	if err := a.wails.Browser.OpenURL(url); err != nil {
+		log.Printf("app: open url: %v", err)
 	}
 }

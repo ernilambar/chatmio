@@ -13,15 +13,28 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
+# read_info prints a scalar from the `info` block of build/config.yml.
 read_info() {
-    plutil -extract "$1" raw -o - "$root/wails.json" 2>/dev/null || true
+    awk -v key="$1" '
+        /^[[:space:]]*info:/ { in_info = 1; next }
+        /^[^[:space:]#]/ { in_info = 0 }
+        in_info && $0 ~ "^[[:space:]]+" key ":" {
+            value = $0
+            sub("^[[:space:]]+" key ":[[:space:]]*", "", value)
+            sub(/[[:space:]]+#.*$/, "", value)
+            gsub(/^"|"$/, "", value)
+            print value
+            exit
+        }
+    ' "$root/build/config.yml"
 }
 
-app_name="$(read_info info.productName)"
-project_name="$(read_info name)"
-version="$(read_info info.productVersion)"
+app_name="$(read_info productName)"
+identifier="$(read_info productIdentifier)"
+version="$(read_info version)"
+project_name="${identifier##*.}"
 if [ -z "$app_name" ] || [ -z "$project_name" ] || [ -z "$version" ]; then
-    printf 'error: wails.json must define name, info.productName and info.productVersion\n' >&2
+    printf 'error: build/config.yml must define info.productName, info.productIdentifier and info.version\n' >&2
     exit 1
 fi
 
@@ -66,25 +79,20 @@ if $release; then
     "$root/scripts/bundle.sh"
     app="$root/dist/$app_name.app"
 else
-    wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
-    wails="${WAILS:-$(command -v wails || true)}"
+    wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+    wails="${WAILS:-$(command -v wails3 || true)}"
     if [ -z "$wails" ]; then
-        wails="$(go env GOPATH)/bin/wails"
+        wails="$(go env GOPATH)/bin/wails3"
     fi
     if [ ! -x "$wails" ]; then
-        printf 'error: wails CLI not found; install with:\n' >&2
-        printf '  go install github.com/wailsapp/wails/v2/cmd/wails@%s\n' "$wails_version" >&2
+        printf 'error: wails3 CLI not found; install with:\n' >&2
+        printf '  go install github.com/wailsapp/wails/v3/cmd/wails3@%s\n' "$wails_version" >&2
         exit 1
     fi
 
     printf '==> wails build (debug)\n'
     # Same macOS 15 floor as the release bundle, in the plist and the Mach-O.
-    deployment_target="15.0"
-    export CGO_CFLAGS="${CGO_CFLAGS:+$CGO_CFLAGS }-mmacosx-version-min=$deployment_target"
-    export CGO_LDFLAGS="${CGO_LDFLAGS:+$CGO_LDFLAGS }-mmacosx-version-min=$deployment_target"
-    "$wails" build -clean -debug -platform darwin/arm64 \
-        -ldflags "-linkmode=external -extldflags=-mmacosx-version-min=$deployment_target"
-    find frontend/src/lib/wailsjs -type f -exec chmod 644 {} +
+    "$wails" task darwin:bundle:dev
     app="$root/build/bin/$project_name.app"
 fi
 

@@ -1,34 +1,30 @@
 package main
 
-import (
-	"github.com/wailsapp/wails/v2/pkg/menu"
-	"github.com/wailsapp/wails/v2/pkg/menu/keys"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
-)
+import "github.com/wailsapp/wails/v3/pkg/application"
 
 // applicationMenu builds the macOS menu bar. The app menu carries About,
 // which opens the in-app dialog instead of the system alert, plus the standard
 // Hide and Quit shortcuts.
-func applicationMenu(app *App) *menu.Menu {
+func applicationMenu(app *App) *application.Menu {
 	name := readAppDetails().Name
 
-	appMenu := menu.NewMenu()
-	appMenu.AddText("About "+name, nil, func(*menu.CallbackData) { app.openAbout() })
+	appMenu := application.NewMenu()
+	appMenu.Add("About " + name).OnClick(func(*application.Context) { app.openAbout() })
 	appMenu.AddSeparator()
-	appMenu.AddText("Hide "+name, keys.CmdOrCtrl("h"), func(*menu.CallbackData) { runtime.Hide(app.ctx) })
+	appMenu.Add("Hide " + name).SetAccelerator("CmdOrCtrl+h").OnClick(func(*application.Context) { app.hide() })
 	appMenu.AddSeparator()
-	appMenu.AddText("Quit "+name, keys.CmdOrCtrl("q"), func(*menu.CallbackData) { runtime.Quit(app.ctx) })
+	appMenu.Add("Quit " + name).SetAccelerator("CmdOrCtrl+q").OnClick(func(*application.Context) { app.quit() })
 
 	// The Help menu carries the documentation and issue tracker links so they
 	// stay reachable when the About dialog or the README is not at hand.
-	helpMenu := menu.NewMenu()
-	helpMenu.AddText("Documentation", nil, func(*menu.CallbackData) { app.openURL(docsURL) })
-	helpMenu.AddText("Report an Issue", nil, func(*menu.CallbackData) { app.openURL(issuesURL) })
+	helpMenu := application.NewMenu()
+	helpMenu.Add("Documentation").OnClick(func(*application.Context) { app.openURL(docsURL) })
+	helpMenu.Add("Report an Issue").OnClick(func(*application.Context) { app.openURL(issuesURL) })
 
-	return menu.NewMenuFromItems(
-		menu.SubMenu(name, appMenu),
-		menu.EditMenu(),
-		menu.WindowMenu(),
-		menu.SubMenu("Help", helpMenu),
+	return application.NewMenuFromItems(
+		application.NewSubmenu(name, appMenu),
+		application.NewEditMenu(),
+		application.NewWindowMenu(),
+		application.NewSubmenu("Help", helpMenu),
 	)
 }

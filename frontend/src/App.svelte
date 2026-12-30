@@ -6,7 +6,7 @@
   import SettingsPage from './lib/components/SettingsPage.svelte'
   import AboutModal from './lib/components/AboutModal.svelte'
   import ChatSettingsModal from './lib/components/ChatSettingsModal.svelte'
-  import { EventsOn } from './lib/wailsjs/runtime/runtime'
+  import { Events } from '@wailsio/runtime'
   import { chat } from './lib/stores/chat.svelte'
   import { theme } from './lib/stores/theme.svelte'
   import { disableTextAssist } from './lib/disable-autosuggest'
@@ -47,7 +47,7 @@
 
   onMount(() => {
     const stopTextAssist = disableTextAssist()
-    const stopAbout = EventsOn('app:about', () => {
+    const stopAbout = Events.On('app:about', () => {
       aboutOpen = true
     })
     chat.init().catch((err) => {

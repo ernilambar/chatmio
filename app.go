@@ -21,7 +21,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/ernilambar/chatmio/pkg/ai"
 	"github.com/ernilambar/chatmio/pkg/config"
@@ -56,6 +56,8 @@ const (
 
 // App is the backend bridge exposed to the frontend.
 type App struct {
+	// wails is the running application, used for events, menus and dialogs.
+	wails *application.App
 	// ctx is cancelled at shutdown so in-flight requests stop promptly.
 	ctx       context.Context
 	stop      context.CancelFunc
@@ -101,8 +103,8 @@ func NewApp() *App {
 	}
 }
 
-// startup is called by Wails once the window is ready.
-func (a *App) startup(ctx context.Context) {
+// ServiceStartup is called by Wails once the application starts.
+func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.ctx, a.stop = context.WithCancel(ctx)
 
 	if _, err := a.config.Load(); err != nil {
@@ -125,10 +127,11 @@ func (a *App) startup(ctx context.Context) {
 	} else {
 		a.tempStore = tempStore
 	}
+	return nil
 }
 
-// shutdown is called by Wails before the application exits.
-func (a *App) shutdown(context.Context) {
+// ServiceShutdown is called by Wails before the application exits.
+func (a *App) ServiceShutdown() error {
 	a.titleMu.Lock()
 	a.closed = true
 	a.titleMu.Unlock()
@@ -145,6 +148,28 @@ func (a *App) shutdown(context.Context) {
 	}
 	if err := a.tempStore.Close(); err != nil {
 		log.Printf("app: close temporary database: %v", err)
+	}
+	return nil
+}
+
+// emit sends a Wails event to the frontend, if the app is running.
+func (a *App) emit(event string, data ...any) {
+	if a.wails != nil {
+		a.wails.Event.Emit(event, data...)
+	}
+}
+
+// hide hides the application, matching the macOS Hide menu item.
+func (a *App) hide() {
+	if a.wails != nil {
+		a.wails.Hide()
+	}
+}
+
+// quit exits the application cleanly.
+func (a *App) quit() {
+	if a.wails != nil {
+		a.wails.Quit()
 	}
 }
 
@@ -795,7 +820,7 @@ func (a *App) streamReply(thread db.Thread, cfg config.Config, model string, sto
 		if round > 0 && reply.Len() > 0 && !strings.HasSuffix(reply.String(), "\n") {
 			// Keep text written before and after a tool call as separate paragraphs.
 			reply.WriteString("\n\n")
-			runtime.EventsEmit(a.ctx, "chat:delta", chatDelta{ThreadID: thread.ID, Delta: "\n\n"})
+			a.emit("chat:delta", chatDelta{ThreadID: thread.ID, Delta: "\n\n"})
 		}
 		roundStart := reply.Len()
 		messages := prompt
@@ -818,7 +843,7 @@ func (a *App) streamReply(thread db.Thread, cfg config.Config, model string, sto
 			}
 			reply.WriteString(delta.Content)
 			reasoning.WriteString(delta.Reasoning)
-			runtime.EventsEmit(a.ctx, "chat:delta", chatDelta{
+			a.emit("chat:delta", chatDelta{
 				ThreadID:  thread.ID,
 				Delta:     delta.Content,
 				Reasoning: delta.Reasoning,
@@ -877,7 +902,7 @@ func (a *App) streamReply(thread db.Thread, cfg config.Config, model string, sto
 		return err
 	}
 
-	runtime.EventsEmit(a.ctx, "chat:done", chatDone{
+	a.emit("chat:done", chatDone{
 		ThreadID: thread.ID,
 		Message:  assistantMessage,
 	})
@@ -915,7 +940,7 @@ func (a *App) runTools(ctx context.Context, web *webtools.Client, threadID strin
 		step := db.ToolStep{Name: call.Function.Name, Input: webtools.Input(call.Function.Arguments)}
 		index := len(steps)
 		steps = append(steps, step)
-		runtime.EventsEmit(a.ctx, "chat:tool", chatTool{ThreadID: threadID, Index: index, Step: step, Running: true})
+		a.emit("chat:tool", chatTool{ThreadID: threadID, Index: index, Step: step, Running: true})
 
 		result, summary, err := web.Run(ctx, call.Function.Name, call.Function.Arguments)
 		if err != nil {
@@ -924,7 +949,7 @@ func (a *App) runTools(ctx context.Context, web *webtools.Client, threadID strin
 		}
 		step.Summary = summary
 		steps[index] = step
-		runtime.EventsEmit(a.ctx, "chat:tool", chatTool{ThreadID: threadID, Index: index, Step: step})
+		a.emit("chat:tool", chatTool{ThreadID: threadID, Index: index, Step: step})
 		prompt = append(prompt, ai.Message{Role: ai.RoleTool, ToolCallID: call.ID, Content: result})
 	}
 	return prompt, steps
@@ -983,7 +1008,7 @@ func (a *App) queueTitle(thread db.Thread, cfg config.Config, model, source stri
 		if !changed {
 			return
 		}
-		runtime.EventsEmit(a.ctx, "chat:title", chatTitle{
+		a.emit("chat:title", chatTitle{
 			ThreadID: thread.ID,
 			Title:    title,
 		})

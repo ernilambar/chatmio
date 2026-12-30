@@ -1,4 +1,7 @@
 build/bin
+build/darwin/icons.icns
+.task
+.wails
 node_modules
 frontend/dist
 frontend/package.json.md5

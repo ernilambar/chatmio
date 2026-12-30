@@ -2,15 +2,35 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# read_info prints a scalar from the `info` block of build/config.yml.
 read_info() {
-    plutil -extract "$1" raw -o - wails.json 2>/dev/null || true
+    awk -v key="$1" '
+        /^[[:space:]]*info:/ { in_info = 1; next }
+        /^[^[:space:]#]/ { in_info = 0 }
+        in_info && $0 ~ "^[[:space:]]+" key ":" {
+            value = $0
+            sub("^[[:space:]]+" key ":[[:space:]]*", "", value)
+            sub(/[[:space:]]+#.*$/, "", value)
+            gsub(/^"|"$/, "", value)
+            print value
+            exit
+        }
+    ' "build/config.yml"
 }
 
-version="$(read_info info.productVersion)"
+version="$(read_info version)"
 if [ -z "$version" ]; then
-    echo "error: wails.json has no info.productVersion" >&2
+    echo "error: build/config.yml has no info.version" >&2
     exit 1
 fi
+
+for plist in build/darwin/Info.plist build/darwin/Info.dev.plist; do
+    plist_version="$(plutil -extract CFBundleShortVersionString raw -o - "$plist" 2>/dev/null || true)"
+    if [[ "$plist_version" != "$version" ]]; then
+        echo "error: $plist version '$plist_version' does not match build/config.yml info.version $version" >&2
+        exit 1
+    fi
+done
 
 tag="${1:-}"
 if [ -z "$tag" ]; then
@@ -23,7 +43,7 @@ fi
 
 expected="v$version"
 if [[ "$tag" != "$expected" ]]; then
-    echo "error: $tag does not match wails.json info.productVersion $version (expected $expected)" >&2
+    echo "error: $tag does not match build/config.yml info.version $version (expected $expected)" >&2
     exit 1
 fi
 

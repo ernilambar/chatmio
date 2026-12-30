@@ -1,18 +1,17 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { X } from 'lucide-svelte'
-  import { GetAboutInfo } from '../wailsjs/go/main/App'
-  import { main } from '../wailsjs/go/models'
-  import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
+  import { Browser } from '@wailsio/runtime'
+  import { App, AboutInfo } from '../../../bindings/github.com/ernilambar/chatmio'
   import { trapFocus } from '../focus'
 
   let { open, onclose }: { open: boolean; onclose: () => void } = $props()
 
-  let info = $state<main.AboutInfo | null>(null)
+  let info = $state<AboutInfo | null>(null)
   let error = $state<string | null>(null)
 
   onMount(() => {
-    GetAboutInfo()
+    App.GetAboutInfo()
       .then((next) => (info = next))
       .catch((err) => (error = err instanceof Error ? err.message : String(err)))
   })
@@ -25,7 +24,7 @@
   }
 
   function openLink(url: string | undefined): void {
-    if (url) BrowserOpenURL(url)
+    if (url) void Browser.OpenURL(url)
   }
 </script>
 

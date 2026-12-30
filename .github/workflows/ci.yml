@@ -51,7 +51,7 @@ jobs:
         run: npx --yes @nilambar/flatlog@3.2.0 validate
 
       - name: Install Wails
-        run: go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+        run: go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
 
       - name: Frontend build
         working-directory: frontend
@@ -61,11 +61,11 @@ jobs:
 
       - name: Check generated bindings
         run: |
-          "$(go env GOPATH)/bin/wails" generate module
-          find frontend/src/lib/wailsjs -type f -exec chmod 644 {} +
-          if [ -n "$(git status --porcelain -- frontend/src/lib/wailsjs)" ]; then
+          "$(go env GOPATH)/bin/wails3" generate bindings -clean=true -ts
+          find frontend/bindings -type f -exec chmod 644 {} +
+          if [ -n "$(git status --porcelain -- frontend/bindings)" ]; then
             echo "wails bindings are out of date:" >&2
-            git status --short -- frontend/src/lib/wailsjs >&2
+            git status --short -- frontend/bindings >&2
             exit 1
           fi
 
