@@ -12,25 +12,38 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
+# read_info prints a scalar from the `info` block of build/config.yml.
 read_info() {
-    plutil -extract "$1" raw -o - "$root/wails.json" 2>/dev/null || true
+    awk -v key="$1" '
+        /^[[:space:]]*info:/ { in_info = 1; next }
+        /^[^[:space:]#]/ { in_info = 0 }
+        in_info && $0 ~ "^[[:space:]]+" key ":" {
+            value = $0
+            sub("^[[:space:]]+" key ":[[:space:]]*", "", value)
+            sub(/[[:space:]]+#.*$/, "", value)
+            gsub(/^"|"$/, "", value)
+            print value
+            exit
+        }
+    ' "$root/build/config.yml"
 }
 
-app_name="$(read_info info.productName)"
-project_name="$(read_info name)"
-output_name="$(read_info outputfilename)"
-version="$(read_info info.productVersion)"
+app_name="$(read_info productName)"
+identifier="$(read_info productIdentifier)"
+version="$(read_info version)"
+project_name="${identifier##*.}"
+output_name="$project_name"
 
 if [ -z "$app_name" ]; then
-    printf 'error: wails.json has no info.productName\n' >&2
+    printf 'error: build/config.yml has no info.productName\n' >&2
     exit 1
 fi
-if [ -z "$project_name" ] || [ -z "$output_name" ]; then
-    printf 'error: wails.json has no name or outputfilename\n' >&2
+if [ -z "$project_name" ]; then
+    printf 'error: build/config.yml has no info.productIdentifier\n' >&2
     exit 1
 fi
 if [ -z "$version" ]; then
-    printf 'error: wails.json has no info.productVersion\n' >&2
+    printf 'error: build/config.yml has no info.version\n' >&2
     exit 1
 fi
 
@@ -47,14 +60,14 @@ if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" != "1" ]; then
     exit 1
 fi
 
-wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
-wails="${WAILS:-$(command -v wails || true)}"
+wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+wails="${WAILS:-$(command -v wails3 || true)}"
 if [ -z "$wails" ]; then
-    wails="$(go env GOPATH)/bin/wails"
+    wails="$(go env GOPATH)/bin/wails3"
 fi
 if [ ! -x "$wails" ]; then
-    printf 'error: wails CLI not found; install with:\n' >&2
-    printf '  go install github.com/wailsapp/wails/v2/cmd/wails@%s\n' "$wails_version" >&2
+    printf 'error: wails3 CLI not found; install with:\n' >&2
+    printf '  go install github.com/wailsapp/wails/v3/cmd/wails3@%s\n' "$wails_version" >&2
     exit 1
 fi
 
@@ -62,25 +75,25 @@ printf '==> frontend\n'
 (
     cd frontend
     npm ci
-    # main.go embeds frontend/dist, and wails generate module compiles the main
-    # package, so the frontend must exist before bindings are regenerated.
+    # main.go embeds frontend/dist, and wails3 generate bindings compiles the
+    # main package, so the frontend must exist before bindings are regenerated.
     npm run build
 )
 
 printf '==> wails bindings\n'
 bindings_state() {
-    git status --porcelain -- frontend/src/lib/wailsjs
-    git diff -- frontend/src/lib/wailsjs
+    git status --porcelain -- frontend/bindings
+    git diff -- frontend/bindings
 }
 bindings_before="$(bindings_state)"
-"$wails" generate module
+"$wails" generate bindings -clean=true -ts
 # Wails writes generated files executable. Normalise them so generation does
 # not dirty the tree with mode-only changes.
-find frontend/src/lib/wailsjs -type f -exec chmod 644 {} +
+find frontend/bindings -type f -exec chmod 644 {} +
 bindings_after="$(bindings_state)"
 if [ "$bindings_before" != "$bindings_after" ]; then
     printf 'error: wails bindings changed during generation; commit them and retry:\n' >&2
-    git status --short -- frontend/src/lib/wailsjs >&2
+    git status --short -- frontend/bindings >&2
     exit 1
 fi
 
@@ -106,19 +119,13 @@ go test ./...
 
 printf '==> wails build (release)\n'
 # Releases require macOS 15 or later. Info.plist advertises the floor to
-# LaunchServices, and the cgo deployment target stamps it into the Mach-O as
-# well; Go's internal linker would otherwise default to an older minimum.
+# LaunchServices, and the Taskfile stamps it into the Mach-O as well; Go's
+# internal linker would otherwise default to an older minimum.
 deployment_target="15.0"
-export CGO_CFLAGS="${CGO_CFLAGS:+$CGO_CFLAGS }-mmacosx-version-min=$deployment_target"
-export CGO_LDFLAGS="${CGO_LDFLAGS:+$CGO_LDFLAGS }-mmacosx-version-min=$deployment_target"
 rm -rf dist
 mkdir -p dist
-# -s skips the second frontend build; the gate above already produced
-# frontend/dist. -skipbindings reuses the bindings checked above, and -m keeps
-# go.mod untouched. Production mode adds the linker's -s -w flags. External
-# linking is forced so extldflags' deployment target is not dropped.
-"$wails" build -clean -platform darwin/arm64 -trimpath -s -skipbindings -m \
-    -ldflags "-linkmode=external -extldflags=-mmacosx-version-min=$deployment_target"
+"$wails" build
+"$wails" task darwin:create:app:bundle
 
 built_app="$root/build/bin/$project_name.app"
 if [ ! -d "$built_app" ]; then

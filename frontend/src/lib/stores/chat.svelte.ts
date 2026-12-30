@@ -1,24 +1,14 @@
+import { Events } from '@wailsio/runtime'
+import { App } from '../../../bindings/github.com/ernilambar/chatmio'
+import { Config } from '../../../bindings/github.com/ernilambar/chatmio/pkg/config'
 import {
-  CancelReply,
-  CreateTemporaryThread,
-  CreateThread,
-  DeleteEmptyThreads,
-  DeleteThread,
-  EditMessage,
-  GetConfig,
-  GetMessages,
-  ListModels,
-  ListThreads,
-  RegenerateReply,
-  RenameThread,
-  SaveConfig,
-  SendMessage,
-  SetThreadModel,
-  SetThreadSettings,
-  SetThreadWebTools
-} from '../wailsjs/go/main/App'
-import { EventsOn } from '../wailsjs/runtime/runtime'
-import { config, db } from '../wailsjs/go/models'
+  Attachment,
+  AttachmentInput,
+  Message,
+  Thread,
+  ThreadSettings,
+  ToolStep
+} from '../../../bindings/github.com/ernilambar/chatmio/pkg/db'
 
 interface ChatDelta {
   threadId: string
@@ -29,18 +19,18 @@ interface ChatDelta {
 interface ChatTool {
   threadId: string
   index: number
-  step: db.ToolStep
+  step: ToolStep
   running: boolean
 }
 
 export interface StreamTool {
-  step: db.ToolStep
+  step: ToolStep
   running: boolean
 }
 
 interface ChatDone {
   threadId: string
-  message: db.Message
+  message: Message
 }
 
 interface ChatTitle {
@@ -52,7 +42,7 @@ const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 const MAX_TOTAL_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const MAX_ATTACHMENTS = 10
 
-async function readAttachment(file: File): Promise<db.AttachmentInput> {
+async function readAttachment(file: File): Promise<AttachmentInput> {
   // WKWebView on the oldest supported macOS lacks Promise.withResolvers.
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -62,14 +52,14 @@ async function readAttachment(file: File): Promise<db.AttachmentInput> {
   })
   const comma = dataUrl.indexOf(',')
   if (comma < 0) throw new Error(`Could not read ${file.name}`)
-  return db.AttachmentInput.createFrom({
+  return AttachmentInput.createFrom({
     name: file.name,
     mimeType: file.type || 'application/octet-stream',
     data: dataUrl.slice(comma + 1)
   })
 }
 
-async function readAttachments(files: File[]): Promise<db.AttachmentInput[]> {
+async function readAttachments(files: File[]): Promise<AttachmentInput[]> {
   if (files.length === 0) return []
   if (files.length > MAX_ATTACHMENTS) {
     throw new Error(`Attach at most ${MAX_ATTACHMENTS} files.`)
@@ -91,12 +81,12 @@ async function readAttachments(files: File[]): Promise<db.AttachmentInput[]> {
 }
 
 class ChatStore {
-  config = $state<config.Config | null>(null)
-  threads = $state<db.Thread[]>([])
-  messages = $state<db.Message[]>([])
+  config = $state<Config | null>(null)
+  threads = $state<Thread[]>([])
+  messages = $state<Message[]>([])
   models = $state<string[]>([])
   activeId = $state<string | null>(null)
-  tempThread = $state<db.Thread | null>(null)
+  tempThread = $state<Thread | null>(null)
   streaming = $state(false)
   streamText = $state('')
   streamReasoning = $state('')
@@ -114,7 +104,7 @@ class ChatStore {
   // cancelRequested records Stop pressed before the request was sent.
   private cancelRequested = false
 
-  get activeThread(): db.Thread | null {
+  get activeThread(): Thread | null {
     if (this.tempThread?.id === this.activeId) return this.tempThread
     return this.threads.find((thread) => thread.id === this.activeId) ?? null
   }
@@ -165,10 +155,10 @@ class ChatStore {
   }
 
   async init(): Promise<void> {
-    this.config = await GetConfig()
+    this.config = await App.GetConfig()
     this.listen()
     try {
-      this.threads = await ListThreads()
+      this.threads = await App.ListThreads()
     } catch (err) {
       // The chat database is unavailable; temporary chats still work.
       this.error = err instanceof Error ? err.message : String(err)
@@ -178,7 +168,7 @@ class ChatStore {
     // Open on a fresh chat; reuse the latest thread if it is still empty so
     // launches don't accumulate blank threads.
     const first = this.threads[0]
-    if (first && (await GetMessages(first.id)).length === 0) {
+    if (first && (await App.GetMessages(first.id)).length === 0) {
       await this.select(first.id)
     } else if (this.chatModelReady) {
       await this.createThread()
@@ -187,8 +177,8 @@ class ChatStore {
     // The backend checks and deletes in one statement, so a chat that gets a
     // message meanwhile survives.
     try {
-      await DeleteEmptyThreads(this.activeId ?? '')
-      this.threads = await ListThreads()
+      await App.DeleteEmptyThreads(this.activeId ?? '')
+      this.threads = await App.ListThreads()
     } catch {
       // Cleanup is best-effort.
     }
@@ -208,12 +198,14 @@ class ChatStore {
 
   private listen(): void {
     this.unsubscribers.push(
-      EventsOn('chat:delta', (payload: ChatDelta) => {
+      Events.On('chat:delta', (event) => {
+        const payload = event.data as ChatDelta
         if (payload.threadId !== this.activeId) return
         this.streamText += payload.delta
         this.streamReasoning += payload.reasoning
       }),
-      EventsOn('chat:tool', (payload: ChatTool) => {
+      Events.On('chat:tool', (event) => {
+        const payload = event.data as ChatTool
         if (payload.threadId !== this.activeId) return
         const next = [...this.streamTools]
         next[payload.index] = { step: payload.step, running: payload.running }
@@ -222,20 +214,22 @@ class ChatStore {
       // Show the finished reply at once. The send, regenerate or edit call
       // that started it reloads the thread when it returns, so reloading here
       // too would read every message and attachment twice.
-      EventsOn('chat:done', (payload: ChatDone) => {
+      Events.On('chat:done', (event) => {
+        const payload = event.data as ChatDone
         if (payload.threadId !== this.activeId) return
         this.resetStream()
-        this.messages = [...this.messages, db.Message.createFrom(payload.message)]
+        this.messages = [...this.messages, Message.createFrom(payload.message)]
       }),
-      EventsOn('chat:title', async (payload: ChatTitle) => {
+      Events.On('chat:title', async (event) => {
+        const payload = event.data as ChatTitle
         this.threads = this.threads.map((thread) =>
           thread.id === payload.threadId
-            ? db.Thread.createFrom({ ...thread, title: payload.title })
+            ? Thread.createFrom({ ...thread, title: payload.title })
             : thread
         )
         // A reply refresh may still be in flight with the old title; reconcile
         // once more now that the title is committed.
-        this.threads = await ListThreads()
+        this.threads = await App.ListThreads()
       })
     )
   }
@@ -247,7 +241,7 @@ class ChatStore {
       return
     }
     try {
-      this.models = (await ListModels(cfg.baseUrl, cfg.apiKey)).models
+      this.models = (await App.ListModels(cfg.baseUrl, cfg.apiKey)).models
     } catch {
       this.models = []
     }
@@ -265,7 +259,7 @@ class ChatStore {
       this.resetStream()
     }
     try {
-      await DeleteThread(temporary.id)
+      await App.DeleteThread(temporary.id)
     } catch {
       // The chat is already gone locally; backend cleanup is best-effort.
     }
@@ -284,7 +278,7 @@ class ChatStore {
     const generation = ++this.generation
     try {
       await this.dropTemporary()
-      const thread = await CreateThread()
+      const thread = await App.CreateThread()
       this.threads = [thread, ...this.threads]
       if (generation !== this.generation) return
       this.activeId = thread.id
@@ -308,10 +302,10 @@ class ChatStore {
     const generation = ++this.generation
     try {
       await this.dropTemporary()
-      const thread = await CreateTemporaryThread()
+      const thread = await App.CreateTemporaryThread()
       if (generation !== this.generation) {
         // Another chat was opened meanwhile; discard this one.
-        void DeleteThread(thread.id).catch(() => {})
+        void App.DeleteThread(thread.id).catch(() => {})
         return
       }
       this.tempThread = thread
@@ -338,7 +332,7 @@ class ChatStore {
     this.error = null
     this.resetStream()
     this.failedSend = null
-    const messages = await GetMessages(id)
+    const messages = await App.GetMessages(id)
     if (generation !== this.generation) return
     this.messages = messages
   }
@@ -356,7 +350,7 @@ class ChatStore {
     this.resetStream()
     this.failedSend = null
 
-    let attachments: db.AttachmentInput[]
+    let attachments: AttachmentInput[]
     try {
       attachments = await readAttachments(files)
     } catch (err) {
@@ -370,7 +364,7 @@ class ChatStore {
     }
 
     const optimisticAttachments = attachments.map((attachment) =>
-      db.Attachment.createFrom({
+      Attachment.createFrom({
         id: crypto.randomUUID(),
         messageId: '',
         name: attachment.name,
@@ -385,7 +379,7 @@ class ChatStore {
 
     this.messages = [
       ...this.messages,
-      db.Message.createFrom({
+      Message.createFrom({
         id: crypto.randomUUID(),
         threadId,
         role: 'user',
@@ -396,15 +390,15 @@ class ChatStore {
     ]
 
     try {
-      await SendMessage(threadId, content, attachments)
+      await App.SendMessage(threadId, content, attachments)
       this.failedSend = null
-      this.messages = await GetMessages(threadId)
-      this.threads = await ListThreads()
+      this.messages = await App.GetMessages(threadId)
+      this.threads = await App.ListThreads()
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
       this.failedSend = { content, files }
       this.resetStream()
-      this.messages = await GetMessages(threadId)
+      this.messages = await App.GetMessages(threadId)
     } finally {
       this.streaming = false
     }
@@ -417,7 +411,7 @@ class ChatStore {
     if (!this.streaming) return
     this.cancelRequested = true
     try {
-      await CancelReply()
+      await App.CancelReply()
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
     }
@@ -455,14 +449,14 @@ class ChatStore {
     this.messages = messages
 
     try {
-      await RegenerateReply(threadId)
+      await App.RegenerateReply(threadId)
       this.failedSend = null
-      this.messages = await GetMessages(threadId)
-      this.threads = await ListThreads()
+      this.messages = await App.GetMessages(threadId)
+      this.threads = await App.ListThreads()
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
       this.resetStream()
-      this.messages = await GetMessages(threadId)
+      this.messages = await App.GetMessages(threadId)
     } finally {
       this.streaming = false
     }
@@ -482,37 +476,37 @@ class ChatStore {
     const index = this.messages.findIndex((message) => message.id === messageId)
     if (index >= 0) {
       const next = this.messages.slice(0, index + 1)
-      next[index] = db.Message.createFrom({ ...next[index], content })
+      next[index] = Message.createFrom({ ...next[index], content })
       this.messages = next
     }
 
     try {
-      await EditMessage(threadId, messageId, content)
+      await App.EditMessage(threadId, messageId, content)
       this.failedSend = null
-      this.messages = await GetMessages(threadId)
-      this.threads = await ListThreads()
+      this.messages = await App.GetMessages(threadId)
+      this.threads = await App.ListThreads()
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
       this.resetStream()
-      this.messages = await GetMessages(threadId)
+      this.messages = await App.GetMessages(threadId)
     } finally {
       this.streaming = false
     }
   }
 
-  private updateThread(threadId: string, patch: Partial<db.Thread>): void {
+  private updateThread(threadId: string, patch: Partial<Thread>): void {
     if (this.tempThread?.id === threadId) {
-      this.tempThread = db.Thread.createFrom({ ...this.tempThread, ...patch })
+      this.tempThread = Thread.createFrom({ ...this.tempThread, ...patch })
       return
     }
     this.threads = this.threads.map((thread) =>
-      thread.id === threadId ? db.Thread.createFrom({ ...thread, ...patch }) : thread
+      thread.id === threadId ? Thread.createFrom({ ...thread, ...patch }) : thread
     )
   }
 
-  async saveConfig(next: config.Config): Promise<void> {
-    await SaveConfig(next)
-    this.config = await GetConfig()
+  async saveConfig(next: Config): Promise<void> {
+    await App.SaveConfig(next)
+    this.config = await App.GetConfig()
     void this.loadModels()
   }
 
@@ -520,7 +514,7 @@ class ChatStore {
     if (!this.activeId || this.streaming) return
     const threadId = this.activeId
     try {
-      await SetThreadModel(threadId, model)
+      await App.SetThreadModel(threadId, model)
       this.updateThread(threadId, { model })
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
@@ -531,17 +525,17 @@ class ChatStore {
     if (!this.activeId) return
     const threadId = this.activeId
     try {
-      await SetThreadWebTools(threadId, enabled)
+      await App.SetThreadWebTools(threadId, enabled)
       this.updateThread(threadId, { webTools: enabled })
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
     }
   }
 
-  async setThreadSettings(settings: db.ThreadSettings): Promise<void> {
+  async setThreadSettings(settings: ThreadSettings): Promise<void> {
     if (!this.activeId) return
     const threadId = this.activeId
-    await SetThreadSettings(threadId, settings)
+    await App.SetThreadSettings(threadId, settings)
     this.updateThread(threadId, { ...settings })
   }
 
@@ -549,7 +543,7 @@ class ChatStore {
     title = title.trim()
     if (!title) return
     try {
-      await RenameThread(threadId, title)
+      await App.RenameThread(threadId, title)
       this.updateThread(threadId, { title })
     } catch (err) {
       this.error = err instanceof Error ? err.message : String(err)
@@ -559,7 +553,7 @@ class ChatStore {
   async deleteThread(threadId: string): Promise<void> {
     if (this.streaming) return
     try {
-      await DeleteThread(threadId)
+      await App.DeleteThread(threadId)
       if (this.tempThread?.id === threadId) this.tempThread = null
       const wasActive = this.activeId === threadId
       this.threads = this.threads.filter((thread) => thread.id !== threadId)

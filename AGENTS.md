@@ -3,7 +3,7 @@
 ## Overview
 
 Chatmio is a macOS desktop client for OpenAI-compatible chat APIs. The backend is Go
-(Wails v2) and the frontend is Svelte 5 + TypeScript + Vite + Tailwind CSS 4.
+(Wails v3) and the frontend is Svelte 5 + TypeScript + Vite + Tailwind CSS 4.
 
 Optional web tools: `pkg/webtools` exposes `web_search` / `web_fetch` backed by Parallel's
 hosted MCP server, the Brave Search API, or the Ollama web API. `searchProvider` in config selects
@@ -23,12 +23,12 @@ stored on the assistant message for display only and are not replayed to the mod
 
 Supported platform: macOS on Apple silicon (arm64 only).
 
-Prerequisites: Go (version from `go.mod`), Node.js 24, Xcode command line tools, and the Wails CLI
-pinned to the `github.com/wailsapp/wails/v2` version in `go.mod`.
+Prerequisites: Go (version from `go.mod`), Node.js 24, Xcode command line tools, and the Wails v3 CLI
+(`wails3`) pinned to the `github.com/wailsapp/wails/v3` version in `go.mod`.
 
 ```sh
 export CGO_ENABLED=1
-go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
 export PATH="$(go env GOPATH)/bin:$PATH"
 npm --prefix frontend ci
 ```
@@ -41,7 +41,7 @@ directory; base URL, API key, and models are configured in the in-app settings p
 ```sh
 npm --prefix frontend ci                 # install frontend dependencies
 export CGO_ENABLED=1                     # required for the Go/Wails build
-wails dev                                # run the app in development
+wails3 dev                               # run the app in development
 npm --prefix frontend run build          # build frontend assets (embeds into the Go binary)
 go build -o /dev/null .                  # build the Go app
 ./scripts/bundle.sh                      # full quality gate + release bundle in dist/
@@ -67,7 +67,8 @@ npx --yes @nilambar/flatlog@3.2.0 validate              # check structure
 ```
 
 Before tagging, promote the unreleased block with `release <version>` and confirm `validate
-<version>` passes; the version must match `info.productVersion` in `wails.json`. The release
+<version>` passes; the version must match `info.version` in `build/config.yml` (and the matching
+`CFBundleShortVersionString` in `build/darwin/Info.plist` and `Info.dev.plist`). The release
 workflow derives the version from the tag and runs `get-release-notes <version>`, appending the
 `**Full Changelog**` compare link. Do not use auto-generated notes or edit release bodies on
 GitHub. `ci.yml` validates `CHANGELOG.md`, and `release.yml` validates it against the tag before
@@ -77,9 +78,9 @@ building.
 
 - `main.go` embeds `frontend/dist`, so build the frontend before any Go compile or `go vet` on a
   fresh checkout.
-- Treat `frontend/src/lib/wailsjs` as generated code: never edit it by hand. Regenerate with
-  `wails generate module`, normalize file modes with
-  `find frontend/src/lib/wailsjs -type f -exec chmod 644 {} +`, and commit the result. The exported
+- Treat `frontend/bindings` as generated code: never edit it by hand. Regenerate with
+  `wails3 generate bindings -clean=true -ts`, normalize file modes with
+  `find frontend/bindings -type f -exec chmod 644 {} +`, and commit the result. The exported
   methods on `App` in `app.go` are the frontend/backend IPC contract.
 - Use Svelte 5 runes (`$state`, `$derived`, `$props`) and Tailwind utility classes. Shared UI state
   belongs in the runes-based stores under `frontend/src/lib/stores`; do not introduce legacy Svelte
@@ -101,9 +102,9 @@ export CGO_ENABLED=1
 npm --prefix frontend ci
 npm --prefix frontend run build
 npm --prefix frontend run check
-"$(go env GOPATH)/bin/wails" generate module
-find frontend/src/lib/wailsjs -type f -exec chmod 644 {} +
-test -z "$(git status --porcelain -- frontend/src/lib/wailsjs)"
+"$(go env GOPATH)/bin/wails3" generate bindings -clean=true -ts
+find frontend/bindings -type f -exec chmod 644 {} +
+test -z "$(git status --porcelain -- frontend/bindings)"
 test -z "$(gofmt -l .)"
 npx --yes @nilambar/flatlog@3.2.0 validate
 go vet ./...

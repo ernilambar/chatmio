@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { ArrowLeft, Monitor, Moon, RefreshCw, Sun } from 'lucide-svelte'
-  import { ListModels, TestConnection } from '../wailsjs/go/main/App'
-  import { config } from '../wailsjs/go/models'
+  import { App } from '../../../bindings/github.com/ernilambar/chatmio'
+  import { Config } from '../../../bindings/github.com/ernilambar/chatmio/pkg/config'
   import { theme, type ThemeMode } from '../stores/theme.svelte'
   import ModelCombobox from './ModelCombobox.svelte'
 
@@ -11,9 +11,9 @@
     onclose,
     onsave
   }: {
-    cfg: config.Config | null
+    cfg: Config | null
     onclose: () => void
-    onsave: (next: config.Config) => Promise<void>
+    onsave: (next: Config) => Promise<void>
   } = $props()
 
   type Section = 'appearance' | 'chat' | 'provider' | 'web'
@@ -165,7 +165,7 @@
 
     modelsLoading = true
     try {
-      const next = await ListModels(url, key)
+      const next = await App.ListModels(url, key)
       // A newer edit or refresh owns the result.
       if (modelsFor !== target) return
       models = next.models
@@ -195,7 +195,7 @@
     testing = true
     testResult = null
     try {
-      const message = await TestConnection(url, key, model)
+      const message = await App.TestConnection(url, key, model)
       if (current()) testResult = { ok: true, message }
     } catch (err) {
       if (current()) {
@@ -222,7 +222,7 @@
     error = null
     try {
       await onsave(
-        config.Config.createFrom({
+        Config.createFrom({
           baseUrl,
           apiKey,
           chatModel,

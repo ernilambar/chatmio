@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -315,6 +320,95 @@ func TestSaveConfigRejectsNonHTTPBaseURL(t *testing.T) {
 	for _, raw := range []string{"file:///etc/passwd", "ftp://example.com", "example.com/v1", "http://"} {
 		if err := app.SaveConfig(config.Config{BaseURL: raw}); err == nil {
 			t.Errorf("SaveConfig(%q): want error", raw)
+		}
+	}
+}
+
+// plistValues extracts the top-level string values of an XML plist.
+func plistValues(t *testing.T, path string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	values := map[string]string{}
+	inDict := false
+	key := ""
+	for {
+		token, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		switch value := token.(type) {
+		case xml.StartElement:
+			switch value.Name.Local {
+			case "dict":
+				inDict = true
+			case "key":
+				var name string
+				if err := dec.DecodeElement(&name, &value); err != nil {
+					t.Fatalf("parse %s: %v", path, err)
+				}
+				key = name
+			case "string":
+				var text string
+				if err := dec.DecodeElement(&text, &value); err != nil {
+					t.Fatalf("parse %s: %v", path, err)
+				}
+				if inDict && key != "" {
+					values[key] = text
+					key = ""
+				}
+			}
+		case xml.EndElement:
+			if value.Name.Local == "dict" {
+				inDict = false
+			}
+		}
+	}
+	return values
+}
+
+// TestAppDetailsMatchBundleMetadata keeps build/config.yml and the committed
+// Info.plist files in sync, so the in-app About dialog and the bundle report the
+// same identity.
+func TestAppDetailsMatchBundleMetadata(t *testing.T) {
+	details := readAppDetails()
+	if details.Slug != "chatmio" {
+		t.Fatalf("Slug = %q, want chatmio to keep the existing data directory", details.Slug)
+	}
+	if details.Name == "" || details.Version == "" || details.Version == "dev" {
+		t.Fatalf("details = %+v, want name and version from build/config.yml", details)
+	}
+
+	for _, tc := range []struct {
+		file       string
+		identifier string
+	}{
+		{file: "Info.plist", identifier: "net.nilambar.chatmio"},
+		{file: "Info.dev.plist", identifier: "net.nilambar.chatmio.dev"},
+	} {
+		values := plistValues(t, filepath.Join("build", "darwin", tc.file))
+		if got := values["CFBundleName"]; got != details.Name {
+			t.Errorf("%s CFBundleName = %q, want %q", tc.file, got, details.Name)
+		}
+		if got := values["CFBundleExecutable"]; got != details.Slug {
+			t.Errorf("%s CFBundleExecutable = %q, want %q", tc.file, got, details.Slug)
+		}
+		if got := values["CFBundleIdentifier"]; got != tc.identifier {
+			t.Errorf("%s CFBundleIdentifier = %q, want %q", tc.file, got, tc.identifier)
+		}
+		for _, key := range []string{"CFBundleVersion", "CFBundleShortVersionString"} {
+			if got := values[key]; got != details.Version {
+				t.Errorf("%s %s = %q, want %q", tc.file, key, got, details.Version)
+			}
+		}
+		if got := values["LSMinimumSystemVersion"]; got != "15.0" {
+			t.Errorf("%s LSMinimumSystemVersion = %q, want 15.0", tc.file, got)
 		}
 	}
 }

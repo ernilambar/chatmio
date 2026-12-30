@@ -1,0 +1,37 @@
+version: '3'
+
+vars:
+  APP_NAME: chatmio
+  BIN_DIR: build/bin
+  PACKAGE_MANAGER: npm
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  GOOS: '{{.GOOS | default OS}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: "{{.GOOS}}:build"
+        vars:
+          DEV: '{{.DEV}}'
+
+  package:
+    summary: Builds and packages the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+        vars:
+          DEV: '{{.DEV}}'
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}

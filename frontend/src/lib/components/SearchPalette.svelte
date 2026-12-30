@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Search, X } from 'lucide-svelte'
-  import type { db } from '../wailsjs/go/models'
-  import { SearchThreads } from '../wailsjs/go/main/App'
+  import { App } from '../../../bindings/github.com/ernilambar/chatmio'
+  import type { SearchResult, Thread } from '../../../bindings/github.com/ernilambar/chatmio/pkg/db'
   import { trapFocus } from '../focus'
 
   let {
@@ -11,7 +11,7 @@
     onclose
   }: {
     open: boolean
-    threads: db.Thread[]
+    threads: Thread[]
     onselect: (id: string) => void
     onclose: () => void
   } = $props()
@@ -23,7 +23,7 @@
   }
 
   let query = $state('')
-  let results = $state<db.SearchResult[]>([])
+  let results = $state<SearchResult[]>([])
   let active = $state(0)
   let inputEl: HTMLInputElement | undefined = $state()
   let requestId = 0
@@ -62,7 +62,7 @@
     const id = ++requestId
     const timer = setTimeout(async () => {
       try {
-        const next = await SearchThreads(value)
+        const next = await App.SearchThreads(value)
         if (id !== requestId) return
         results = next
         active = 0

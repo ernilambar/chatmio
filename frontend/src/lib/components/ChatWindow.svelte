@@ -20,7 +20,7 @@
     X
   } from 'lucide-svelte'
   import { onDestroy, onMount } from 'svelte'
-  import type { db } from '../wailsjs/go/models'
+  import type { Message, Thread } from '../../../bindings/github.com/ernilambar/chatmio/pkg/db'
   import { copyText } from '../clipboard'
   import { speak, speechSupported, stopSpeaking } from '../speech'
   import Markdown from './Markdown.svelte'
@@ -54,9 +54,9 @@
     sidebarHidden = false,
     onshowsidebar
   }: {
-    thread: db.Thread | null
+    thread: Thread | null
     temporary?: boolean
-    messages: db.Message[]
+    messages: Message[]
     streaming: boolean
     streamText: string
     streamReasoning: string
@@ -122,7 +122,7 @@
   let copiedId = $state<string | null>(null)
   let copyTimer: ReturnType<typeof setTimeout> | undefined
   let speakingId = $state<string | null>(null)
-  let editing = $state<db.Message | null>(null)
+  let editing = $state<Message | null>(null)
   let atBottom = $state(true)
 
   const selectedModel = $derived(thread?.model || defaultModel)
@@ -143,12 +143,12 @@
     contextRatio >= 0.9 ? 'text-red-500' : contextRatio >= 0.75 ? 'text-amber-500' : ''
   )
 
-  function messageParts(message: db.Message): { reasoning: string; content: string } {
+  function messageParts(message: Message): { reasoning: string; content: string } {
     if (message.role !== 'assistant') return { reasoning: '', content: message.content }
     return splitThinking(message.content, message.reasoning)
   }
 
-  function usageTitle(message: db.Message): string {
+  function usageTitle(message: Message): string {
     const lines = [
       `Input: ${message.promptTokens.toLocaleString()} tokens`,
       `Output: ${message.completionTokens.toLocaleString()} tokens`
@@ -251,7 +251,7 @@
     }
   }
 
-  function startEdit(message: db.Message): void {
+  function startEdit(message: Message): void {
     if (streaming) return
     editing = message
     draft = message.content
@@ -291,7 +291,7 @@
     inputEl?.focus()
   }
 
-  async function copyMessage(message: db.Message): Promise<void> {
+  async function copyMessage(message: Message): Promise<void> {
     const text = messageParts(message).content
     if (!text) return
     await copyText(text)
@@ -302,7 +302,7 @@
     }, 1500)
   }
 
-  function toggleSpeech(message: db.Message): void {
+  function toggleSpeech(message: Message): void {
     if (speakingId === message.id) {
       stopSpeaking()
       speakingId = null

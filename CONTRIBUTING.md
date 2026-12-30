@@ -10,13 +10,13 @@ on arm64 and do not add Intel, universal, or non-macOS build paths.
 - Go (version from `go.mod`)
 - Node.js 24
 - Xcode command line tools
-- Wails CLI pinned to the `github.com/wailsapp/wails/v2` version in `go.mod`
+- Wails v3 CLI (`wails3`) pinned to the `github.com/wailsapp/wails/v3` version in `go.mod`
 
 ## Setup
 
 ```sh
 export CGO_ENABLED=1
-go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
 export PATH="$(go env GOPATH)/bin:$PATH"
 npm --prefix frontend ci
 ```
@@ -27,7 +27,7 @@ OS app data directory; configure the base URL, API key, and models in the in-app
 ## Running
 
 ```sh
-wails dev
+wails3 dev
 ```
 
 To test the installed bundle (Dock icon, app menu, LaunchServices registration):
@@ -42,13 +42,16 @@ scripts/dev.sh --release   # publishable build, same as scripts/bundle.sh
 ```
 main.go                          Wails entrypoint and window options
 app.go                           IPC bridge exposed to the frontend
+menu.go                          application menu and Help links
 pkg/ai                           OpenAI-compatible SSE chat client
 pkg/config                       config.json load/save
 pkg/db                           SQLite store and schema
 frontend/src/App.svelte          shell layout
 frontend/src/lib/components      UI components
 frontend/src/lib/stores          runes-based state
-frontend/src/lib/wailsjs         generated Go bindings
+frontend/bindings                generated Go bindings
+build/config.yml                 app identity and dev mode configuration
+Taskfile.yml                     build, package and dev tasks
 scripts/bundle.sh                quality gate, arm64 .app, zip and SHA256SUMS
 scripts/dev.sh                   build and install the bundle to /Applications
 scripts/release.sh               tag and push a release
@@ -56,8 +59,9 @@ scripts/release.sh               tag and push a release
 .github/workflows/release.yml    build and publish the GitHub release
 ```
 
-App identity (display name, version, and copyright) lives in `wails.json` under `info`; the bundle
-identifier is set in `build/darwin/Info.plist`.
+App identity (display name, version, and copyright) lives in `build/config.yml` under `info`; the
+bundle identifier and version also live in `build/darwin/Info.plist` and `build/darwin/Info.dev.plist`.
+`TestAppDetailsMatchBundleMetadata` keeps those files in sync.
 
 ## Quality gate
 
@@ -68,10 +72,11 @@ export CGO_ENABLED=1
 npm --prefix frontend ci
 npm --prefix frontend run build
 npm --prefix frontend run check
-"$(go env GOPATH)/bin/wails" generate module
-find frontend/src/lib/wailsjs -type f -exec chmod 644 {} +
-test -z "$(git status --porcelain -- frontend/src/lib/wailsjs)"
+"$(go env GOPATH)/bin/wails3" generate bindings -clean=true -ts
+find frontend/bindings -type f -exec chmod 644 {} +
+test -z "$(git status --porcelain -- frontend/bindings)"
 test -z "$(gofmt -l .)"
+npx --yes @nilambar/flatlog@3.2.0 validate
 go vet ./...
 go test ./...
 go build -o /dev/null .
@@ -83,9 +88,10 @@ The two `test -z` checks require generated bindings to be committed and all Go f
 
 - `main.go` embeds `frontend/dist`, so build the frontend before any Go compile or `go vet` on a
   fresh checkout.
-- `frontend/src/lib/wailsjs` is generated. Never edit it by hand; regenerate with
-  `wails generate module`, normalize file modes, and commit the result. Exported methods on `App` in
-  `app.go` are the frontend/backend IPC contract.
+- `frontend/bindings` is generated. Never edit it by hand; regenerate with
+  `wails3 generate bindings -clean=true -ts`, normalize file modes with
+  `find frontend/bindings -type f -exec chmod 644 {} +`, and commit the result. Exported methods on
+  `App` in `app.go` are the frontend/backend IPC contract.
 - Use Svelte 5 runes (`$state`, `$derived`, `$props`) and Tailwind utility classes. Shared UI state
   belongs in the runes-based stores under `frontend/src/lib/stores`.
 - Persistence is backend-only: config through `pkg/config`, chats and messages through `pkg/db`.
@@ -111,14 +117,15 @@ Maintainers only. Users install through the Homebrew cask in
 [ernilambar/homebrew-tap](https://github.com/ernilambar/homebrew-tap), so a release is not done until
 the cask points at it.
 
-1. Bump `info.productVersion` in `wails.json` and commit it.
+1. Bump `info.version` in `build/config.yml` and the matching version in `build/darwin/Info.plist`
+   and `build/darwin/Info.dev.plist`, then commit them.
 2. Tag and push:
 
    ```sh
    scripts/release.sh v0.2.0
    ```
 
-   The tag must match `wails.json`; the script builds locally, verifies the tree is still clean,
+   The tag must match `build/config.yml`; the script builds locally, verifies the tree is still clean,
    creates the tag, and pushes it. GitHub Actions then builds on an arm64 runner and publishes
    `Chatmio-macos-arm64.zip` and `SHA256SUMS` as a GitHub release.
 3. Wait for the release workflow to finish:

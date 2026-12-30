@@ -1,0 +1,73 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+vars:
+  DEPLOYMENT_TARGET: "15.0"
+
+tasks:
+  build:
+    summary: Builds the arm64 application binary
+    deps:
+      - task: common:build:frontend
+      - task: common:generate:icons
+    vars:
+      LD_FLAGS: '{{if ne .DEV "true"}}-s -w {{end}}-linkmode=external -extldflags=-mmacosx-version-min={{.DEPLOYMENT_TARGET}}'
+      BUILD_FLAGS: '{{if ne .DEV "true"}}-tags production -trimpath {{end}}-buildvcs=false {{if eq .DEV "true"}}-gcflags=all="-l" {{end}}'
+    cmds:
+      - mkdir -p "{{.BIN_DIR}}"
+      - go build {{.BUILD_FLAGS}} -ldflags "{{.LD_FLAGS}}" -o "{{.BIN_DIR}}/{{.APP_NAME}}" .
+    env:
+      GOOS: darwin
+      GOARCH: arm64
+      CGO_ENABLED: "1"
+      CGO_CFLAGS: "-mmacosx-version-min={{.DEPLOYMENT_TARGET}}"
+      CGO_LDFLAGS: "-mmacosx-version-min={{.DEPLOYMENT_TARGET}}"
+      MACOSX_DEPLOYMENT_TARGET: "{{.DEPLOYMENT_TARGET}}"
+
+  create:app:bundle:
+    summary: Creates the production .app bundle
+    cmds:
+      - rm -rf "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
+      - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS/{{.APP_NAME}}"
+      - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Info.plist"
+      - cp build/darwin/icons.icns "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/icons.icns"
+      - xattr -cr "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      - codesign --force --deep --sign - "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      - codesign --verify --deep --strict "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+
+  package:
+    summary: Builds and packages the production .app bundle
+    deps:
+      - task: build
+    cmds:
+      - task: create:app:bundle
+
+  create:dev:app:bundle:
+    summary: Creates the debug .app bundle from the built binary
+    cmds:
+      - rm -rf "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
+      - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS/{{.APP_NAME}}"
+      - cp build/darwin/Info.dev.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Info.plist"
+      - cp build/darwin/icons.icns "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/icons.icns"
+      - xattr -cr "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      - codesign --force --deep --sign - "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      - codesign --verify --deep --strict "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+
+  bundle:dev:
+    summary: Builds the debug binary and creates the debug .app bundle
+    deps:
+      - task: build
+        vars:
+          DEV: "true"
+    cmds:
+      - task: create:dev:app:bundle
+
+  run:
+    summary: Runs the built debug bundle
+    cmds:
+      - task: create:dev:app:bundle
+      - '"{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS/{{.APP_NAME}}"'

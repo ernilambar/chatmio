@@ -2,7 +2,7 @@
   import DOMPurify from 'dompurify'
   import hljs from 'highlight.js/lib/common'
   import { marked, type Tokens } from 'marked'
-  import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
+  import { Browser } from '@wailsio/runtime'
 
   // Replies are untrusted (prompt injection via web tools), so only the tags
   // Markdown produces survive. Images, forms, styles and media are dropped:
@@ -42,7 +42,7 @@
     if (!anchor) return
     const href = anchor.getAttribute('href') ?? ''
     event.preventDefault()
-    if (/^https?:\/\//i.test(href)) BrowserOpenURL(href)
+    if (/^https?:\/\//i.test(href)) void Browser.OpenURL(href)
   })
 
   function escapeHtml(value: string): string {

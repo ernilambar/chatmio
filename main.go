@@ -4,36 +4,44 @@ import (
 	"embed"
 	"log"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
+	details := readAppDetails()
 	app := NewApp()
 
-	err := wails.Run(&options.App{
-		Title:            readAppDetails().Name,
+	wailsApp := application.New(application.Options{
+		Name:        details.Name,
+		Description: details.Description,
+		Services: []application.Service{
+			application.NewService(app),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+	})
+	app.wails = wailsApp
+
+	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            details.Name,
 		Width:            1200,
 		Height:           800,
 		MinWidth:         900,
 		MinHeight:        600,
-		WindowStartState: options.Maximised,
-		BackgroundColour: &options.RGBA{R: 15, G: 17, B: 21, A: 1},
-		AssetServer: &assetserver.Options{
-			Assets: assets,
-		},
-		OnStartup:  app.startup,
-		OnShutdown: app.shutdown,
-		Menu:       applicationMenu(app),
-		Bind: []interface{}{
-			app,
-		},
+		StartState:       application.WindowStateMaximised,
+		BackgroundColour: application.NewRGBA(15, 17, 21, 255),
+		URL:              "/",
 	})
-	if err != nil {
+	wailsApp.Menu.SetApplicationMenu(applicationMenu(app))
+
+	if err := wailsApp.Run(); err != nil {
 		log.Fatal("wails: ", err)
 	}
 }

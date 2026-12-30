@@ -1,6 +1,6 @@
 <script lang="ts">
   import { X } from 'lucide-svelte'
-  import { db } from '../wailsjs/go/models'
+  import { Thread, ThreadSettings } from '../../../bindings/github.com/ernilambar/chatmio/pkg/db'
   import { trapFocus } from '../focus'
 
   let {
@@ -12,11 +12,11 @@
     onsave
   }: {
     open: boolean
-    thread: db.Thread | null
+    thread: Thread | null
     globalSystemPrompt: string
     globalContextWindow: number
     onclose: () => void
-    onsave: (settings: db.ThreadSettings) => Promise<void>
+    onsave: (settings: ThreadSettings) => Promise<void>
   } = $props()
 
   // Number inputs bind to null when empty; empty means provider default.
@@ -53,7 +53,7 @@
     error = null
     try {
       await onsave(
-        db.ThreadSettings.createFrom({
+        ThreadSettings.createFrom({
           systemPrompt,
           temperature: optional(temperature),
           topP: optional(topP),

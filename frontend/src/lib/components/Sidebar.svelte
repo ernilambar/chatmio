@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Ghost, MessageSquare, PanelLeftClose, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-svelte'
-  import type { db } from '../wailsjs/go/models'
+  import type { Thread } from '../../../bindings/github.com/ernilambar/chatmio/pkg/db'
 
   let {
     threads,
@@ -18,7 +18,7 @@
     ondelete,
     onrename
   }: {
-    threads: db.Thread[]
+    threads: Thread[]
     activeId: string | null
     temporaryActive: boolean
     canCreate: boolean
@@ -43,7 +43,7 @@
     menu ? threads.find((thread) => thread.id === menu?.threadId) : undefined
   )
 
-  function openMenu(event: MouseEvent, thread: db.Thread): void {
+  function openMenu(event: MouseEvent, thread: Thread): void {
     event.preventDefault()
     event.stopPropagation()
     const anchor = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect()
