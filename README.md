@@ -2,10 +2,10 @@
 
 Fast macOS desktop client for any OpenAI-compatible API.
 
-[![Latest release](https://img.shields.io/github/v/release/ernilambar/chatmio?style=flat&logo=github&label=release&color=007ec6)](https://github.com/ernilambar/chatmio/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/ernilambar/chatmio/ci.yml?branch=main&style=flat&logo=github&label=CI)](https://github.com/ernilambar/chatmio/actions/workflows/ci.yml)
-[![macOS 15 or later, Apple Silicon](https://img.shields.io/badge/macOS%2015%2B-Apple%20Silicon-007ec6?style=flat&logo=apple)](#requirements)
-[![License](https://img.shields.io/github/license/ernilambar/chatmio?style=flat&label=License&color=007ec6)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/ernilambar/chatmio?label=release&color=blue)](https://github.com/ernilambar/chatmio/releases/latest)
+[![CI status](https://img.shields.io/github/actions/workflow/status/ernilambar/chatmio/ci.yml?branch=main&label=CI)](https://github.com/ernilambar/chatmio/actions/workflows/ci.yml)
+[![Supported platforms](https://img.shields.io/badge/platform-macOS%2015%2B-blue?logo=apple)](#requirements)
+[![License](https://img.shields.io/github/license/ernilambar/chatmio?label=license&color=blue)](LICENSE)
 
 ## Features
 
