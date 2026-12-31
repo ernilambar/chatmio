@@ -75,7 +75,7 @@ npm --prefix frontend run check
 find frontend/bindings -type f -exec chmod 644 {} +
 test -z "$(git status --porcelain -- frontend/bindings)"
 test -z "$(gofmt -l .)"
-npx --yes @nilambar/flatlog@3.2.0 validate
+npx --yes @nilambar/flatlog@3.3.0 validate
 go vet ./...
 go test ./...
 go build -o /dev/null .

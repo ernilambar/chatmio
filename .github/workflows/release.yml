@@ -76,7 +76,7 @@ jobs:
               exit 1
             fi
           done
-          npx --yes @nilambar/flatlog@3.2.0 validate "$version"
+          npx --yes @nilambar/flatlog@3.3.0 validate "$version"
           app_name="$(read_info productName)"
           if [ -z "$app_name" ]; then
             echo "build/config.yml has no info.productName" >&2
@@ -93,7 +93,7 @@ jobs:
         run: |
           archive="$APP_NAME-macos-arm64.zip"
           version="${GITHUB_REF_NAME#v}"
-          notes="$(npx --yes @nilambar/flatlog@3.2.0 get-release-notes "$version")"
+          notes="$(npx --yes @nilambar/flatlog@3.3.0 get-release-notes "$version")"
           [ -n "$notes" ] || { echo "no notes for $version" >&2; exit 1; }
           previous="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
           {
