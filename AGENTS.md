@@ -49,7 +49,8 @@ go test ./...                            # test
 go vet ./...                             # lint
 gofmt -w .                               # format Go
 npm --prefix frontend run check          # typecheck Svelte/TypeScript
-npx --yes @nilambar/flatlog@3.3.0 validate   # validate CHANGELOG.md
+npx --yes @nilambar/flatlog@3.4.0 validate   # validate CHANGELOG.md
+npx prettier@3 --write "**/*.md"              # format Markdown after edits
 ```
 
 ## Changelog
@@ -60,10 +61,10 @@ source of GitHub release bodies. Entries are flat bullets prefixed `Added:`, `Ch
 capital letter. Use the pinned CLI:
 
 ```sh
-npx --yes @nilambar/flatlog@3.3.0 next                  # start an unreleased block
-npx --yes @nilambar/flatlog@3.3.0 bullet "Added: ..."   # add an entry
-npx --yes @nilambar/flatlog@3.3.0 release 1.2.3         # promote the block when releasing
-npx --yes @nilambar/flatlog@3.3.0 validate              # check structure
+npx --yes @nilambar/flatlog@3.4.0 next                  # start an unreleased block
+npx --yes @nilambar/flatlog@3.4.0 bullet "Added: ..."   # add an entry
+npx --yes @nilambar/flatlog@3.4.0 release 1.2.3         # promote the block when releasing
+npx --yes @nilambar/flatlog@3.4.0 validate              # check structure
 ```
 
 Before tagging, promote the unreleased block with `release <version>` and confirm `validate
@@ -106,10 +107,11 @@ npm --prefix frontend run check
 find frontend/bindings -type f -exec chmod 644 {} +
 test -z "$(git status --porcelain -- frontend/bindings)"
 test -z "$(gofmt -l .)"
-npx --yes @nilambar/flatlog@3.3.0 validate
+npx --yes @nilambar/flatlog@3.4.0 validate
 go vet ./...
 go test ./...
 go build -o /dev/null .
+npx prettier@3 --check "**/*.md"
 ```
 
 The two `test -z` checks require generated bindings to be committed and all Go files formatted; fix

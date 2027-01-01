@@ -48,7 +48,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Validate changelog
-        run: npx --yes @nilambar/flatlog@3.3.0 validate
+        run: npx --yes @nilambar/flatlog@3.4.0 validate
 
       - name: Install Wails
         run: go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"

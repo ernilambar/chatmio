@@ -4,11 +4,11 @@ The build directory houses build files and assets for the macOS app bundle.
 
 Structure:
 
-* `bin` - Output directory
-* `darwin` - macOS specific files
-* `config.yml` - Wails project configuration: app identity (`info`) and dev mode tasks
-* `appicon.svg` - Source icon (macOS squircle, 1024x1024 canvas)
-* `appicon.png` - Rasterized icon consumed by `wails3 generate icons`
+- `bin` - Output directory
+- `darwin` - macOS specific files
+- `config.yml` - Wails project configuration: app identity (`info`) and dev mode tasks
+- `appicon.svg` - Source icon (macOS squircle, 1024x1024 canvas)
+- `appicon.png` - Rasterized icon consumed by `wails3 generate icons`
 
 ## macOS
 

@@ -75,7 +75,7 @@ npm --prefix frontend run check
 find frontend/bindings -type f -exec chmod 644 {} +
 test -z "$(git status --porcelain -- frontend/bindings)"
 test -z "$(gofmt -l .)"
-npx --yes @nilambar/flatlog@3.3.0 validate
+npx --yes @nilambar/flatlog@3.4.0 validate
 go vet ./...
 go test ./...
 go build -o /dev/null .
@@ -128,6 +128,7 @@ the cask points at it.
    The tag must match `build/config.yml`; GitHub Actions validates the version and plists, builds on
    an arm64 runner, and publishes `Chatmio-macos-arm64.zip` and `SHA256SUMS` as a GitHub release.
    A mismatched tag fails the workflow before anything is published.
+
 3. Wait for the release workflow to finish:
 
    ```sh
@@ -144,6 +145,7 @@ the cask points at it.
 
    The script downloads the published zip, hashes it, and rewrites `version` and `sha256` in
    `Casks/chatmio.rb`.
+
 5. Commit and push the tap:
 
    ```sh
