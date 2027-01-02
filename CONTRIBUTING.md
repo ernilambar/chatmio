@@ -1,41 +1,13 @@
 # Contributing
 
-Contributions are welcome. This project targets macOS 15 on Apple silicon only; keep changes working
-on arm64 and do not add Intel, universal, or non-macOS build paths.
+Contributions are welcome. See [AGENTS.md](AGENTS.md) for setup, commands, conventions and the
+quality gate.
 
-## Prerequisites
+1. Create a branch (fork first if you lack write access).
+2. Make your changes and pass the quality gate.
+3. Open a pull request explaining what changed and why.
 
-- macOS on Apple silicon
-- macOS 15 (Sequoia) or later
-- Go (version from `go.mod`)
-- Node.js 24
-- Xcode command line tools
-- Wails v3 CLI (`wails3`) pinned to the `github.com/wailsapp/wails/v3` version in `go.mod`
-
-## Setup
-
-```sh
-export CGO_ENABLED=1
-go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
-export PATH="$(go env GOPATH)/bin:$PATH"
-npm --prefix frontend ci
-```
-
-No `.env` file is required. At runtime the app reads and writes `config.json` and `chats.db` in the
-OS app data directory; configure the base URL, API key, and models in the in-app settings panel.
-
-## Running
-
-```sh
-wails3 dev
-```
-
-To test the installed bundle (Dock icon, app menu, LaunchServices registration):
-
-```sh
-scripts/dev.sh             # debug build
-scripts/dev.sh --release   # publishable build, same as scripts/bundle.sh
-```
+Report bugs through [Issues](https://github.com/ernilambar/chatmio/issues).
 
 ## Project layout
 
@@ -46,6 +18,8 @@ menu.go                          application menu and Help links
 pkg/ai                           OpenAI-compatible SSE chat client
 pkg/config                       config.json load/save
 pkg/db                           SQLite store and schema
+pkg/state                        volatile runtime state file
+pkg/webtools                     web_search / web_fetch tools
 frontend/src/App.svelte          shell layout
 frontend/src/lib/components      UI components
 frontend/src/lib/stores          runes-based state
@@ -62,49 +36,26 @@ App identity (display name, version, and copyright) lives in `build/config.yml` 
 bundle identifier and version also live in `build/darwin/Info.plist` and `build/darwin/Info.dev.plist`.
 `TestAppDetailsMatchBundleMetadata` keeps those files in sync.
 
-## Quality gate
+## Web tools
 
-Run from the repository root and confirm every command exits 0 before opening a pull request:
+`pkg/webtools` exposes `web_search` / `web_fetch` backed by Parallel's hosted MCP server, the Brave
+Search API, or the Ollama web API. `searchProvider` in config selects the backend (default
+`parallel`) and `parallelApiKey` / `braveApiKey` / `ollamaApiKey` hold its key. `webToolsEnabled`
+is the global consent switch (off by default): turning it on starts new chats with web tools
+enabled, and each chat keeps its own toggle to turn them off. Nothing is sent to a search provider
+until it is on, and existing chats keep the value they were created with.
 
-```sh
-export CGO_ENABLED=1
-npm --prefix frontend ci
-npm --prefix frontend run build
-npm --prefix frontend run check
-"$(go env GOPATH)/bin/wails3" generate bindings -clean=true -ts
-find frontend/bindings -type f -exec chmod 644 {} +
-test -z "$(git status --porcelain -- frontend/bindings)"
-test -z "$(gofmt -l .)"
-npx --yes @nilambar/flatlog@3.4.0 validate
-go vet ./...
-go test ./...
-go build -o /dev/null .
-```
-
-The two `test -z` checks require generated bindings to be committed and all Go files formatted.
-
-## Conventions
-
-- `main.go` embeds `frontend/dist`, so build the frontend before any Go compile or `go vet` on a
-  fresh checkout.
-- `frontend/bindings` is generated. Never edit it by hand; regenerate with
-  `wails3 generate bindings -clean=true -ts`, normalize file modes with
-  `find frontend/bindings -type f -exec chmod 644 {} +`, and commit the result. Exported methods on
-  `App` in `app.go` are the frontend/backend IPC contract.
-- Use Svelte 5 runes (`$state`, `$derived`, `$props`) and Tailwind utility classes. Shared UI state
-  belongs in the runes-based stores under `frontend/src/lib/stores`.
-- Persistence is backend-only: config through `pkg/config`, chats and messages through `pkg/db`.
-  The frontend calls Wails bindings instead of touching files or SQLite.
-- Keep commits focused and use a concise subject line.
+Parallel works without a key on its free anonymous tier and its search takes `objective` +
+`search_queries`, so `Client.Definitions` returns provider-specific schemas; Brave and Ollama need a
+key before the tools are enabled. Parallel and Ollama fetch pages through their own APIs; Brave
+fetches locally and rejects loopback/private addresses. `streamReply` in `app.go` runs the OpenAI
+tool-call loop (max 3 rounds, 3 calls each); tool steps are stored on the assistant message for
+display only and are not replayed to the model.
 
 ## Building a bundle
 
-```sh
-scripts/bundle.sh
-```
-
-This runs the quality gate, regenerates and checks the Wails bindings, builds the arm64 bundle, and
-produces:
+`./scripts/bundle.sh` runs the quality gate, regenerates and checks the Wails bindings, builds the
+arm64 bundle, and produces:
 
 - `dist/Chatmio.app`
 - `dist/Chatmio-macos-arm64.zip`
@@ -116,8 +67,9 @@ Maintainers only. Users install through the Homebrew cask in
 [ernilambar/homebrew-tap](https://github.com/ernilambar/homebrew-tap), so a release is not done until
 the cask points at it.
 
-1. Bump `info.version` in `build/config.yml` and the matching version in `build/darwin/Info.plist`
-   and `build/darwin/Info.dev.plist`, then commit them.
+1. Promote the changelog block with `npx --yes @nilambar/flatlog@3.4.0 release <version>`, bump
+   `info.version` in `build/config.yml` and the matching `CFBundleShortVersionString` in
+   `build/darwin/Info.plist` and `build/darwin/Info.dev.plist`, then commit them.
 2. Tag and push:
 
    ```sh
@@ -125,9 +77,11 @@ the cask points at it.
    git push origin v0.2.0
    ```
 
-   The tag must match `build/config.yml`; GitHub Actions validates the version and plists, builds on
-   an arm64 runner, and publishes `Chatmio-macos-arm64.zip` and `SHA256SUMS` as a GitHub release.
-   A mismatched tag fails the workflow before anything is published.
+   The tag must match `build/config.yml`, the plists and the changelog; GitHub Actions fails the
+   workflow before publishing on a mismatch. Otherwise it builds on an arm64 runner, publishes
+   `Chatmio-macos-arm64.zip` and `SHA256SUMS` with the version's flatlog notes plus the
+   `**Full Changelog**` compare link, and dispatches `bump.yml` in the tap to update the cask. Do not
+   use auto-generated notes or edit release bodies on GitHub.
 
 3. Wait for the release workflow to finish:
 
@@ -135,25 +89,7 @@ the cask points at it.
    gh run watch "$(gh run list --workflow release.yml -L 1 --json databaseId -q '.[0].databaseId')"
    ```
 
-4. Bump the cask from the tap checkout (version without the `v`):
-
-   ```sh
-   cd ~/Code/personal/homebrew-tap
-   git pull
-   bin/release-cask chatmio 0.2.0
-   ```
-
-   The script downloads the published zip, hashes it, and rewrites `version` and `sha256` in
-   `Casks/chatmio.rb`.
-
-5. Commit and push the tap:
-
-   ```sh
-   git commit -am "chatmio 0.2.0"
-   git push
-   ```
-
-6. Verify against the installed tap:
+4. Verify against the cask the workflow bumped:
 
    ```sh
    brew update
