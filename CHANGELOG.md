@@ -2,6 +2,7 @@
 
 ## X.X.X - YYYY-MM-DD
 
+- Added: Restore window size, position, and maximised status across restarts
 - Changed: Upgrade to Wails v3
 
 ## 0.1.4 - 2026-12-17

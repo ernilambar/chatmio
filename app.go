@@ -26,6 +26,7 @@ import (
 	"github.com/ernilambar/chatmio/pkg/ai"
 	"github.com/ernilambar/chatmio/pkg/config"
 	"github.com/ernilambar/chatmio/pkg/db"
+	"github.com/ernilambar/chatmio/pkg/state"
 	"github.com/ernilambar/chatmio/pkg/webtools"
 )
 
@@ -51,7 +52,14 @@ const (
 	maxToolCallsPerRound = 3
 	// toolBudgetPrompt tells the model on the tool-less final round that it must
 	// answer; without it some models write their native tool-call markup as text.
-	toolBudgetPrompt = "Tool budget exhausted: no more tools are available. Do not call tools. Answer now from what you have, and say what is missing."
+	toolBudgetPrompt    = "Tool budget exhausted: no more tools are available. Do not call tools. Answer now from what you have, and say what is missing."
+	defaultWindowWidth  = 1200
+	defaultWindowHeight = 800
+	minWindowWidth      = 900
+	minWindowHeight     = 600
+	// windowStateDebounce waits for the window to settle before persisting
+	// geometry, so a drag or zoom only causes one write.
+	windowStateDebounce = 500 * time.Millisecond
 )
 
 // App is the backend bridge exposed to the frontend.
@@ -81,6 +89,14 @@ type App struct {
 	titling map[string]bool
 	closed  bool
 	titleWg sync.WaitGroup
+
+	// Window geometry lives in state.json, separate from user settings.
+	stateMu     sync.Mutex
+	stateOpMu   sync.Mutex
+	state       *state.Manager
+	windowState state.State
+	stateTimer  *time.Timer
+	win         *application.WebviewWindow
 }
 
 // NewApp builds the application services.
@@ -95,11 +111,20 @@ func NewApp() *App {
 		log.Printf("app: create data dir: %v", err)
 	}
 
+	stateManager := state.NewManager(filepath.Join(dataDir, "state.json"))
+	windowState, err := stateManager.Load()
+	if err != nil {
+		log.Printf("app: load state: %v", err)
+		windowState = state.State{}
+	}
+
 	return &App{
-		dataDir: dataDir,
-		config:  config.NewManager(filepath.Join(dataDir, "config.json")),
-		titling: make(map[string]bool),
-		tempIDs: make(map[string]bool),
+		dataDir:     dataDir,
+		config:      config.NewManager(filepath.Join(dataDir, "config.json")),
+		state:       stateManager,
+		windowState: windowState,
+		titling:     make(map[string]bool),
+		tempIDs:     make(map[string]bool),
 	}
 }
 
@@ -132,6 +157,11 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 
 // ServiceShutdown is called by Wails before the application exits.
 func (a *App) ServiceShutdown() error {
+	// Flush the pending window geometry so Cmd+Q still saves it when
+	// WindowClosing does not fire.
+	a.stopWindowTimer()
+	a.flushWindowState()
+
 	a.titleMu.Lock()
 	a.closed = true
 	a.titleMu.Unlock()
@@ -150,6 +180,136 @@ func (a *App) ServiceShutdown() error {
 		log.Printf("app: close temporary database: %v", err)
 	}
 	return nil
+}
+
+// savedWindow returns the window geometry loaded at startup.
+func (a *App) savedWindow() state.Window {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	return a.windowState.Window
+}
+
+// nextWindow returns the geometry to persist from the live window state. A
+// fullscreen window keeps the previous values; a maximised one only sets the
+// flag, so the stored bounds stay the last normal bounds.
+func nextWindow(prev state.Window, fullscreen, maximised bool, x, y, w, h int) state.Window {
+	if fullscreen {
+		return prev
+	}
+	if maximised {
+		prev.Maximised = true
+		return prev
+	}
+	return state.Window{X: x, Y: y, Width: w, Height: h}
+}
+
+// captureWindow reads the live window state and caches the geometry to
+// restore. It reads at timer time so the frame seen mid-zoom never replaces the
+// normal bounds.
+func (a *App) captureWindow() {
+	win := a.win
+	if win == nil {
+		return
+	}
+	fullscreen := win.IsFullscreen()
+	maximised := win.IsMaximised()
+	var x, y, w, h int
+	if !fullscreen && !maximised {
+		x, y = win.Position()
+		w, h = win.Size()
+		if w <= 0 || h <= 0 {
+			// The window is not ready or already destroyed.
+			return
+		}
+	}
+	a.stateMu.Lock()
+	a.windowState.Window = nextWindow(a.windowState.Window, fullscreen, maximised, x, y, w, h)
+	a.stateMu.Unlock()
+}
+
+// flushWindowState captures the live window and saves it, serialized with
+// any in-flight debounce save.
+func (a *App) flushWindowState() {
+	a.stateOpMu.Lock()
+	defer a.stateOpMu.Unlock()
+	a.captureWindow()
+	a.saveWindowState()
+}
+
+// saveWindowState writes the cached state to disk.
+func (a *App) saveWindowState() {
+	if a.state == nil {
+		return
+	}
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	if err := a.state.Save(a.windowState); err != nil {
+		log.Printf("app: save state: %v", err)
+	}
+}
+
+// scheduleWindowCapture resets the debounce timer that persists geometry.
+func (a *App) scheduleWindowCapture() {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	if a.stateTimer != nil {
+		a.stateTimer.Stop()
+	}
+	a.stateTimer = time.AfterFunc(windowStateDebounce, a.flushWindowState)
+}
+
+func (a *App) stopWindowTimer() {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	if a.stateTimer != nil {
+		a.stateTimer.Stop()
+		a.stateTimer = nil
+	}
+}
+
+// rectIntersects reports whether two rectangles overlap.
+func rectIntersects(a, b application.Rect) bool {
+	return a.X < b.X+b.Width && b.X < a.X+a.Width &&
+		a.Y < b.Y+b.Height && b.Y < a.Y+a.Height
+}
+
+// windowVisible reports whether the window rect overlaps any screen work
+// area. An empty list means the screens are not known yet, so it counts as
+// visible.
+func windowVisible(win application.Rect, areas []application.Rect) bool {
+	if len(areas) == 0 {
+		return true
+	}
+	for _, area := range areas {
+		if rectIntersects(win, area) {
+			return true
+		}
+	}
+	return false
+}
+
+// restoreWindow keeps a saved window reachable: bounds that intersect no
+// screen reset to the default size centered, then the saved maximised flag is
+// applied.
+func (a *App) restoreWindow() {
+	win := a.win
+	if win == nil || a.wails == nil {
+		return
+	}
+	saved := a.savedWindow()
+	screens := a.wails.Screen.GetAll()
+	areas := make([]application.Rect, 0, len(screens))
+	for _, screen := range screens {
+		areas = append(areas, screen.WorkArea)
+	}
+	rect := application.Rect{X: saved.X, Y: saved.Y, Width: saved.Width, Height: saved.Height}
+	if !windowVisible(rect, areas) {
+		win.SetSize(defaultWindowWidth, defaultWindowHeight)
+		win.Center()
+	}
+	if saved.Maximised {
+		win.Maximise()
+	}
 }
 
 // emit sends a Wails event to the frontend, if the app is running.

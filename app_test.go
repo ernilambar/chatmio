@@ -14,8 +14,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/ernilambar/chatmio/pkg/config"
 	"github.com/ernilambar/chatmio/pkg/db"
+	"github.com/ernilambar/chatmio/pkg/state"
 )
 
 func TestTestConnectionReportsModels(t *testing.T) {
@@ -312,6 +315,115 @@ func TestCreateThreadKeepsExistingThreadsUnchanged(t *testing.T) {
 		if thread.ID == first.ID && thread.WebTools {
 			t.Fatal("existing thread was retroactively enabled, want it left off")
 		}
+	}
+}
+
+func TestNextWindow(t *testing.T) {
+	prev := state.Window{X: 10, Y: 20, Width: 1000, Height: 700}
+	cases := []struct {
+		name       string
+		prev       state.Window
+		fullscreen bool
+		maximised  bool
+		want       state.Window
+	}{
+		{
+			name: "normal stores live bounds",
+			prev: prev,
+			want: state.Window{X: 40, Y: 60, Width: 1200, Height: 800},
+		},
+		{
+			name:      "maximised sets flag and keeps bounds",
+			prev:      prev,
+			maximised: true,
+			want:      state.Window{X: 10, Y: 20, Width: 1000, Height: 700, Maximised: true},
+		},
+		{
+			name:       "fullscreen changes nothing",
+			prev:       prev,
+			fullscreen: true,
+			maximised:  true,
+			want:       prev,
+		},
+		{
+			name: "un-maximising clears flag",
+			prev: state.Window{X: 10, Y: 20, Width: 1000, Height: 700, Maximised: true},
+			want: state.Window{X: 40, Y: 60, Width: 1200, Height: 800},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := nextWindow(tc.prev, tc.fullscreen, tc.maximised, 40, 60, 1200, 800)
+			if got != tc.want {
+				t.Fatalf("nextWindow = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWindowVisible(t *testing.T) {
+	primary := application.Rect{X: 0, Y: 0, Width: 1440, Height: 900}
+	external := application.Rect{X: 1440, Y: 0, Width: 1920, Height: 1080}
+
+	cases := []struct {
+		name string
+		win  application.Rect
+		want bool
+	}{
+		{
+			name: "inside primary work area",
+			win:  application.Rect{X: 40, Y: 60, Width: 1200, Height: 800},
+			want: true,
+		},
+		{
+			name: "partially overlapping external display",
+			win:  application.Rect{X: 1400, Y: 100, Width: 1200, Height: 800},
+			want: true,
+		},
+		{
+			name: "disconnected external display",
+			win:  application.Rect{X: 4000, Y: 100, Width: 1200, Height: 800},
+			want: false,
+		},
+		{
+			name: "negative coordinates off screen",
+			win:  application.Rect{X: -4000, Y: -3000, Width: 1200, Height: 800},
+			want: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := windowVisible(tc.win, []application.Rect{primary, external}); got != tc.want {
+				t.Fatalf("windowVisible = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	if !windowVisible(application.Rect{X: -4000, Y: -3000, Width: 1200, Height: 800}, nil) {
+		t.Fatal("windowVisible with no screens = false, want true before the screen list is ready")
+	}
+}
+
+func TestWindowOptionsRestore(t *testing.T) {
+	fresh := windowOptions("Chatmio", state.Window{})
+	if fresh.Width != 1200 || fresh.Height != 800 || fresh.StartState != application.WindowStateMaximised {
+		t.Fatalf("fresh options = %+v, want 1200x800 maximised", fresh)
+	}
+	if fresh.InitialPosition != application.WindowCentered {
+		t.Fatalf("fresh InitialPosition = %v, want centered", fresh.InitialPosition)
+	}
+
+	saved := windowOptions("Chatmio", state.Window{X: 40, Y: 60, Width: 500, Height: 400, Maximised: true})
+	if saved.Width != 900 || saved.Height != 600 {
+		t.Fatalf("saved size = %dx%d, want clamped to 900x600", saved.Width, saved.Height)
+	}
+	if saved.InitialPosition != application.WindowXY || saved.X != 40 || saved.Y != 60 {
+		t.Fatalf("saved position = %v (%d,%d), want XY (40,60)", saved.InitialPosition, saved.X, saved.Y)
+	}
+	if saved.StartState != application.WindowStateNormal {
+		t.Fatalf("saved StartState = %v, want normal", saved.StartState)
 	}
 }
 
